@@ -12,6 +12,11 @@ def switchdir():
 
 
 switchdir()
+if sys.stdout is None or sys.stderr is None:
+    os.makedirs("cache", exist_ok=True)
+    _log = open("cache/lite.log", "w", encoding="utf8", buffering=1)
+    if sys.stdout is None: sys.stdout = _log
+    if sys.stderr is None: sys.stderr = _log
 
 import gobject
 import windows
@@ -117,7 +122,7 @@ def prepareqtenv():
 
 
 def loadmainui(startwithgameuid):
-    from LunaTranslator import BASEOBJECT
+    from LunaLite import BASEOBJECT
 
     gobject.base = BASEOBJECT()
     gobject.base.loadui(startwithgameuid)

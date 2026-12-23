@@ -1768,3 +1768,7 @@ class TranslatorWindow(resizableframeless):
             print_exc()
 
         os._exit(0)
+
+# === LEFT_TOOLBAR_PATCH_HOOK ===
+from gui.left_toolbar_patch import install_left_toolbar_patch
+install_left_toolbar_patch(globals())
