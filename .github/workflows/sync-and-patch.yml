@@ -1,4 +1,4 @@
-name: Sync Upstream (Safe Merge) and Patch
+name: Sync Upstream and Patch
 
 on:
   schedule:
@@ -12,17 +12,15 @@ jobs:
   sync-and-patch:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Merge upstream and apply left toolbar patch
+      - name: Merge upstream and re-apply patches
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -30,29 +28,19 @@ jobs:
           git remote add upstream https://github.com/HIllya51/LunaTranslator.git || true
           git fetch upstream main
 
-          # 合并前先临时还原上次注入的一行钩子，避免和上游修改 translatorUI.py 冲突
-          python -c "
-          from pathlib import Path
-          p = Path('src/LunaTranslator/gui/translatorUI.py')
-          if p.exists():
-              txt = p.read_text(encoding='utf-8')
-              marker = '\n# === LEFT_TOOLBAR_PATCH_HOOK ==='
-              if marker in txt:
-                  p.write_text(txt.split(marker)[0] + '\n', encoding='utf-8')
-          "
-          git add src/LunaTranslator/gui/translatorUI.py
-          git diff --cached --quiet || git commit -m "chore: temporarily unhook before merge"
+          # 合并上游；如果 main.py 或 translatorUI.py 冲突，优先用上游新版，下面脚本会重新覆盖/注入
+          git merge upstream/main --no-edit || {
+            git checkout --theirs src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py
+            git add src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py
+            git commit --no-edit
+          }
 
-          # 安全合并上游（保留你自己的 main_lite.py / LunaLite.py 等所有改动）
-          git merge upstream/main --no-edit
-
-          # 重新注入左侧竖排工具栏重定向
           python patches/apply_patch.py
 
           git add -A
           if git diff --cached --quiet; then
-            echo "已是最新且补丁已存在，无需提交。"
+            echo "无新变更"
             exit 0
           fi
-          git commit -m "chore: merge upstream and apply left toolbar patch"
+          git commit -m "chore: sync upstream and apply lite + left toolbar patch"
           git push origin main
