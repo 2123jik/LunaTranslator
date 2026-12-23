@@ -1,4 +1,4 @@
-name: My Custom Release (No Sign)
+name: My Custom Release (Win10 x64 Only)
 
 on:
   workflow_dispatch:
@@ -7,47 +7,39 @@ permissions:
   contents: write
 
 jobs:
-  # 直接复用仓库现有的 buildluna.yml 进行编译
-  buildluna:
-    uses: ./.github/workflows/buildluna.yml
-    secrets: inherit
-
-  # 读取版本号
-  loadversion:
+  build_and_release:
     runs-on: windows-latest
-    outputs:
-      version: ${{ steps.loadversion.outputs.version }}
     steps:
       - uses: actions/checkout@v6
-      - id: loadversion
-        run: python src/scripts/build_lunatranslator.py loadversion | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-  # 跳过签名，直接压缩并发布到你自己的 GitHub Releases
-  release:
-    runs-on: windows-latest
-    needs: [buildluna, loadversion]
-    permissions:
-      contents: write
-    steps:
-      - name: Download built artifacts
-        uses: actions/download-artifact@v8
+      - uses: actions/setup-python@v6
         with:
-          path: build
+          python-version: '3.13.13'
+          architecture: x64
 
-      - name: Pack zip archives
+      - name: Apply lite & left toolbar patch
+        run: C:\hostedtoolcache\windows\Python\3.13.13\x64\python patches/apply_patch.py
+
+      - name: Build Win10 x64
         run: |
-          New-Item -ItemType Directory -Force -Path release_zips | Out-Null
-          Get-ChildItem -Path build -Directory | ForEach-Object {
-            $zipName = "$($_.Name).zip"
-            Write-Host "Packing $zipName ..."
-            Compress-Archive -Path $_.FullName -DestinationPath "release_zips/$zipName" -Force
-          }
+          $PY = "C:\hostedtoolcache\windows\Python\3.13.13\x64\python"
+          & $PY src/scripts/build_lunatranslator.py cpp x64 win10
+          & $PY src/scripts/build_lunatranslator.py hook x64 win10
+          & $PY src/scripts/build_lunatranslator.py pyrt x64 3.13.13 win10
+          & $PY src/scripts/build_lunatranslator.py merge x64 win10
+
+      - name: Load version
+        id: loadversion
+        run: C:\hostedtoolcache\windows\Python\3.13.13\x64\python src/scripts/build_lunatranslator.py loadversion | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Pack zip
+        run: Compress-Archive -Path src/build/LunaTranslator_x64 -DestinationPath LunaTranslator_x64.zip -Force
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ needs.loadversion.outputs.version }}-lite-${{ github.run_number }}
-          name: ${{ needs.loadversion.outputs.version }}-lite-${{ github.run_number }}
-          files: release_zips/*.zip
+          tag_name: ${{ steps.loadversion.outputs.version }}-lite-${{ github.run_number }}
+          name: ${{ steps.loadversion.outputs.version }}-lite-${{ github.run_number }}
+          files: LunaTranslator_x64.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
