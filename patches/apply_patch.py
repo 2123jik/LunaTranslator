@@ -1,58 +1,46 @@
-from pathlib import Path
-import shutil
-import sys
+name: Sync Upstream and Patch
 
-ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "src" / "LunaTranslator"
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
 
-# 1. Lite 入口重定向：main_lite.py -> main.py
-MAIN_LITE = SRC_DIR / "main_lite.py"
-MAIN_PY = SRC_DIR / "main.py"
+permissions:
+  contents: write
 
-# 2. 左侧竖排按钮栏补丁：left_toolbar_patch.py -> translatorUI.py
-PATCH_SRC = ROOT / "patches" / "left_toolbar_patch.py"
-PATCH_DST = SRC_DIR / "gui" / "left_toolbar_patch.py"
-TARGET_UI = SRC_DIR / "gui" / "translatorUI.py"
+jobs:
+  sync-and-patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-HOOK_MARKER = "# === LEFT_TOOLBAR_PATCH_HOOK ==="
-HOOK_CODE = f"""
-{HOOK_MARKER}
-from gui.left_toolbar_patch import install_left_toolbar_patch
-install_left_toolbar_patch(globals())
-"""
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
+      - name: Merge upstream and re-apply patches
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
 
-def main():
-    # --- 步骤1：重定向 main.py 到 main_lite.py ---
-    if not MAIN_LITE.exists():
-        print(f"错误：找不到 {MAIN_LITE}", file=sys.stderr)
-        sys.exit(1)
-    shutil.copy2(MAIN_LITE, MAIN_PY)
-    print(f"已将 {MAIN_LITE.name} 覆盖到 {MAIN_PY}")
+          git remote add upstream https://github.com/HIllya51/LunaTranslator.git || true
+          git fetch upstream main
 
-    # --- 步骤2：部署左侧工具栏模块并注入 translatorUI.py ---
-    if not PATCH_SRC.exists():
-        print(f"错误：找不到 {PATCH_SRC}", file=sys.stderr)
-        sys.exit(1)
-    if not TARGET_UI.exists():
-        print(f"错误：找不到 {TARGET_UI}", file=sys.stderr)
-        sys.exit(1)
+          # 合并上游；如果 main.py / translatorUI.py / buttonbar.py 冲突，优先用上游新版，下面脚本会重新覆盖/注入
+          git merge upstream/main --no-edit || {
+            git checkout upstream/main -- src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py src/LunaTranslator/gui/buttonbar.py
+            git add src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py src/LunaTranslator/gui/buttonbar.py
+            git commit --no-edit
+          }
 
-    content = TARGET_UI.read_text(encoding="utf-8")
-    if "class TranslatorWindow(" not in content:
-        print("错误：translatorUI.py 中未找到 TranslatorWindow", file=sys.stderr)
-        sys.exit(1)
+          python patches/apply_patch.py
 
-    shutil.copy2(PATCH_SRC, PATCH_DST)
-    print(f"已部署补丁模块: {PATCH_DST}")
-
-    if HOOK_MARKER not in content:
-        if not content.endswith("\n"):
-            content += "\n"
-        content += HOOK_CODE
-        TARGET_UI.write_text(content, encoding="utf-8")
-        print(f"已向 {TARGET_UI} 注入重定向钩子。")
-
-
-if __name__ == "__main__":
-    main()
+          git add -A
+          if git diff --cached --quiet; then
+            echo "无新变更"
+            exit 0
+          fi
+          git commit -m "chore: sync upstream and apply lite + left toolbar patch"
+          git push origin main
