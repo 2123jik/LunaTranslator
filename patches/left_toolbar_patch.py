@@ -2,7 +2,7 @@ from qtsymbols import *
 import gobject, NativeUtils
 from myutils.config import globalconfig, ui_settings
 from myutils.utils import str2rgba
-from gui.buttonbar import IconLabelX
+from gui.buttonbar import IconLabelX, ButtonBar
 from gui.qevent import TransparentChangedEvent
 from gui.usefulwidget import resizableframeless, qwidget_screen
 
@@ -34,8 +34,28 @@ def install_left_toolbar_patch(ui_globals: dict):
 
     orig_addbuttons = cls.addbuttons
 
+    def patched_adjustminwidth(self):
+        p: QWidget = self.parent()
+        if self.v:
+            w = self.cntbtn * IconLabelX.h()
+            if globalconfig.get("verticalhorizontal", False):
+                p.setMinimumHeight(max(int(w), 200))
+                p.setMinimumWidth(
+                    self.width() + ui_settings.get("min_auto_height", 0)
+                )
+            else:
+                p.setMinimumHeight(max(int(w), ui_settings.get("min_auto_height", 0)))
+                p.setMinimumWidth(max(self.width() + 100, 200))
+        else:
+            w = self.cntbtn * IconLabelX.w()
+            p.setMinimumWidth(max(int(w), 200))
+            p.setMinimumHeight(self.height() + ui_settings.get("min_auto_height", 0))
+
+    ButtonBar.adjustminwidth = patched_adjustminwidth
+
     def patched_addbuttons(self):
-        # 确保添加按钮前就按竖排尺寸初始化
+        # 所有按钮统一从左上角开始向下排列
+        self.titlebar.buttonalight = lambda name: 0
         self.titlebar.setbuttonsize(True)
         return orig_addbuttons(self)
 
@@ -45,7 +65,6 @@ def install_left_toolbar_patch(ui_globals: dict):
 
     def patched_verticalhorizontal(self, v):
         self.changeextendstated()
-        # 按钮栏强制竖排在左侧，文本方向仍跟随参数 v
         self.titlebar.setDirection(True)
         self.translate_text.verticalhorizontal(v)
         self.titlebar.move(0, 0)
@@ -62,7 +81,6 @@ def install_left_toolbar_patch(ui_globals: dict):
         self.seteffect()
 
     def patched_dynamicextraheight(self):
-        # 竖排在左侧时，占用的是按钮列宽 IconLabelX.w()
         if self.radiu_valid:
             return int(IconLabelX.w())
         if (not globalconfig.get("hidetools", False)) and globalconfig.get(
@@ -114,7 +132,6 @@ def install_left_toolbar_patch(ui_globals: dict):
                     self.smooth_resizer4.start()
         else:
             limit = min(size.height(), qwidget_screen(self).geometry().height())
-            # 工具栏移至左侧后不再占用顶部高度，自适应高度直接取内容高度
             newHeight = limit
             size = QSize(self.width(), newHeight)
             self.smooth_resizer.stop()
@@ -153,7 +170,6 @@ def install_left_toolbar_patch(ui_globals: dict):
             self.titlebar.width() // 2,
             ui_settings.get("yuanjiao_r", 0),
         )
-        # 左侧栏圆角在左上下角，右侧文本框圆角在右上下角
         text_r = _left_right_radius(
             use_r1,
             (radiu_valid or globalconfig.get("locktools", False))
@@ -194,7 +210,6 @@ def install_left_toolbar_patch(ui_globals: dict):
             return QRect()
         btn: QWidget = self.titlebar.buttons["mousetransbutton"]
         usegeo = btn.geometry()
-        # 竖排时相邻按钮在上下方
         usegeo = QRect(
             usegeo.x(),
             usegeo.y() - usegeo.height(),
