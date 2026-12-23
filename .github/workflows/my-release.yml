@@ -1,0 +1,53 @@
+name: My Custom Release (No Sign)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # 直接复用仓库现有的 buildluna.yml 进行编译
+  buildluna:
+    uses: ./.github/workflows/buildluna.yml
+    secrets: inherit
+
+  # 读取版本号
+  loadversion:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.loadversion.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: loadversion
+        run: python src/scripts/build_lunatranslator.py loadversion | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+  # 跳过签名，直接压缩并发布到你自己的 GitHub Releases
+  release:
+    runs-on: windows-latest
+    needs: [buildluna, loadversion]
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: build
+
+      - name: Pack zip archives
+        run: |
+          New-Item -ItemType Directory -Force -Path release_zips | Out-Null
+          Get-ChildItem -Path build -Directory | ForEach-Object {
+            $zipName = "$($_.Name).zip"
+            Write-Host "Packing $zipName ..."
+            Compress-Archive -Path $_.FullName -DestinationPath "release_zips/$zipName" -Force
+          }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.loadversion.outputs.version }}-lite-${{ github.run_number }}
+          name: ${{ needs.loadversion.outputs.version }}-lite-${{ github.run_number }}
+          files: release_zips/*.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
