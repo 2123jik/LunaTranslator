@@ -28,10 +28,10 @@ jobs:
           git remote add upstream https://github.com/HIllya51/LunaTranslator.git || true
           git fetch upstream main
 
-          # 合并上游；如果 main.py 或 translatorUI.py 冲突，优先用上游新版，下面脚本会重新覆盖/注入
+          # 合并上游；如果 main.py / translatorUI.py / buttonbar.py 冲突，优先用上游新版，下面脚本会重新覆盖/注入
           git merge upstream/main --no-edit || {
-            git checkout --theirs src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py
-            git add src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py
+            git checkout upstream/main -- src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py src/LunaTranslator/gui/buttonbar.py
+            git add src/LunaTranslator/main.py src/LunaTranslator/gui/translatorUI.py src/LunaTranslator/gui/buttonbar.py
             git commit --no-edit
           }
 
