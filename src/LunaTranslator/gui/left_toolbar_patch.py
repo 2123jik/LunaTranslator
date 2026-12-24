@@ -1,8 +1,9 @@
 from qtsymbols import *
-import gobject, NativeUtils
+import time, gobject, NativeUtils, windows
 from myutils.config import globalconfig, ui_settings
 from myutils.utils import str2rgba
-from gui.buttonbar import IconLabelX
+from myutils.wrapper import threader
+from gui.buttonbar import IconLabelX, ButtonBar
 from gui.qevent import TransparentChangedEvent
 from gui.usefulwidget import resizableframeless, qwidget_screen
 
@@ -33,9 +34,63 @@ def install_left_toolbar_patch(ui_globals: dict):
         raise RuntimeError("未在 translatorUI.py 中找到 TranslatorWindow 类")
 
     orig_addbuttons = cls.addbuttons
+    orig_create_buttons = cls.create_buttons
+
+    @threader
+    def simulate_alt_shift_s(self):
+        # 如果 Alt+Shift+S 是发给绑定游戏的（而不是系统/其他软件的全局热键），取消下面 3 行注释：
+        # if gobject.base.hwnd:
+        #     windows.SetForegroundWindow(gobject.base.hwnd)
+        #     time.sleep(0.05)
+        windows.keybd_event(0x12, 0, 0, 0)  # Alt 按下
+        windows.keybd_event(0x10, 0, 0, 0)  # Shift 按下
+        windows.keybd_event(0x53, 0, 0, 0)  # S 按下
+        time.sleep(0.05)
+        windows.keybd_event(0x53, 0, windows.KEYEVENTF_KEYUP, 0)  # S 松开
+        windows.keybd_event(0x10, 0, windows.KEYEVENTF_KEYUP, 0)  # Shift 松开
+        windows.keybd_event(0x12, 0, windows.KEYEVENTF_KEYUP, 0)  # Alt 松开
+
+    def patched_create_buttons(self):
+        btns = globalconfig["toolbutton"]["buttons"]
+        if "alt_shift_s" not in btns:
+            btns["alt_shift_s"] = {
+                "use": True,
+                "tip": "截图 (Alt+Shift+S)",
+                "icon": "fa.camera",
+                "align": 0,
+            }
+        rank2 = globalconfig["toolbutton"]["rank2"]
+        if "alt_shift_s" not in rank2:
+            rank2.append("alt_shift_s")
+
+        results = orig_create_buttons(self)
+        tip = btns["alt_shift_s"].get("tip", "Alt+Shift+S")
+        results.append(
+            (self.simulate_alt_shift_s, None, tip, "alt_shift_s", None, None, None)
+        )
+        return results
+
+    def patched_adjustminwidth(self):
+        p: QWidget = self.parent()
+        if self.v:
+            w = self.cntbtn * IconLabelX.h()
+            if globalconfig.get("verticalhorizontal", False):
+                p.setMinimumHeight(max(int(w), 200))
+                p.setMinimumWidth(
+                    self.width() + ui_settings.get("min_auto_height", 0)
+                )
+            else:
+                p.setMinimumHeight(max(int(w), ui_settings.get("min_auto_height", 0)))
+                p.setMinimumWidth(max(self.width() + 100, 200))
+        else:
+            w = self.cntbtn * IconLabelX.w()
+            p.setMinimumWidth(max(int(w), 200))
+            p.setMinimumHeight(self.height() + ui_settings.get("min_auto_height", 0))
+
+    ButtonBar.adjustminwidth = patched_adjustminwidth
 
     def patched_addbuttons(self):
-        # 确保添加按钮前就按竖排尺寸初始化
+        self.titlebar.buttonalight = lambda name: 0
         self.titlebar.setbuttonsize(True)
         return orig_addbuttons(self)
 
@@ -45,7 +100,6 @@ def install_left_toolbar_patch(ui_globals: dict):
 
     def patched_verticalhorizontal(self, v):
         self.changeextendstated()
-        # 按钮栏强制竖排在左侧，文本方向仍跟随参数 v
         self.titlebar.setDirection(True)
         self.translate_text.verticalhorizontal(v)
         self.titlebar.move(0, 0)
@@ -62,7 +116,6 @@ def install_left_toolbar_patch(ui_globals: dict):
         self.seteffect()
 
     def patched_dynamicextraheight(self):
-        # 竖排在左侧时，占用的是按钮列宽 IconLabelX.w()
         if self.radiu_valid:
             return int(IconLabelX.w())
         if (not globalconfig.get("hidetools", False)) and globalconfig.get(
@@ -114,7 +167,6 @@ def install_left_toolbar_patch(ui_globals: dict):
                     self.smooth_resizer4.start()
         else:
             limit = min(size.height(), qwidget_screen(self).geometry().height())
-            # 工具栏移至左侧后不再占用顶部高度，自适应高度直接取内容高度
             newHeight = limit
             size = QSize(self.width(), newHeight)
             self.smooth_resizer.stop()
@@ -153,7 +205,6 @@ def install_left_toolbar_patch(ui_globals: dict):
             self.titlebar.width() // 2,
             ui_settings.get("yuanjiao_r", 0),
         )
-        # 左侧栏圆角在左上下角，右侧文本框圆角在右上下角
         text_r = _left_right_radius(
             use_r1,
             (radiu_valid or globalconfig.get("locktools", False))
@@ -194,7 +245,6 @@ def install_left_toolbar_patch(ui_globals: dict):
             return QRect()
         btn: QWidget = self.titlebar.buttons["mousetransbutton"]
         usegeo = btn.geometry()
-        # 竖排时相邻按钮在上下方
         usegeo = QRect(
             usegeo.x(),
             usegeo.y() - usegeo.height(),
@@ -215,6 +265,8 @@ def install_left_toolbar_patch(ui_globals: dict):
         )
         return usegeo.intersected(self.rect())
 
+    cls.simulate_alt_shift_s = simulate_alt_shift_s
+    cls.create_buttons = patched_create_buttons
     cls.addbuttons = patched_addbuttons
     cls.setbuttonsizeX = patched_setbuttonsizeX
     cls.verticalhorizontal = patched_verticalhorizontal

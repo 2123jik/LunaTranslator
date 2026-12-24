@@ -338,7 +338,7 @@ class ButtonBar(QFrame):
         if self.v:
             w = self.cntbtn * IconLabelX.h()
             p.setMinimumHeight(max(int(w), 200))
-            p.setMinimumWidth(self.width() * 1, + ui_settings.get('min_auto_height', 0))
+            p.setMinimumWidth(self.width() * 1 + ui_settings.get('min_auto_height', 0))
         else:
             w = self.cntbtn * IconLabelX.w()
             p.setMinimumWidth(max(int(w), 200))
